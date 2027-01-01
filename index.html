@@ -131,6 +131,54 @@
     overflow-wrap: anywhere;
   }
   .welcome-hint { margin: 0; font-size: .95rem; }
+  .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0 16px; max-width: 520px; }
+  .starter {
+    padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: .88rem; font-weight: 600;
+    color: var(--text); background: var(--panel); border: 1px solid var(--border);
+    transition: border-color .15s, background .15s, transform .08s;
+  }
+  .starter:hover { border-color: var(--accent); background: var(--panel-2); }
+  .starter:active { transform: translateY(1px); }
+
+  /* Chat history sidebar */
+  .head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .btn.menu { padding: 8px 10px; display: inline-flex; align-items: center; }
+  .btn.menu svg { width: 18px; height: 18px; }
+
+  #chat-body { flex: 1; display: flex; min-height: 0; position: relative; }
+  #chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #sidebar {
+    width: 260px; flex: none; display: none; flex-direction: column; min-height: 0;
+    background: var(--panel); border-right: 1px solid var(--border);
+  }
+  #chat-body.sidebar-open #sidebar { display: flex; }
+  #sidebar-backdrop { display: none; }
+  #btn-new-chat { margin: 12px; text-align: left; }
+  #chat-list { list-style: none; margin: 0; padding: 0 8px 12px; overflow-y: auto; flex: 1; }
+  .chat-empty { color: var(--muted); font-size: .8rem; padding: 8px 10px; }
+  .chat-row { display: flex; align-items: center; gap: 4px; border-radius: 10px; border: 1px solid transparent; }
+  .chat-row:hover { background: var(--panel-2); }
+  .chat-row.active { background: var(--panel-2); border-color: var(--border); }
+  .chat-open {
+    flex: 1; min-width: 0; text-align: left; padding: 9px 10px; background: none; border: 0;
+    color: var(--text); font-size: .88rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chat-del {
+    flex: none; width: 28px; height: 28px; margin-right: 4px; border-radius: 8px; border: 0; padding: 0;
+    background: none; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1;
+  }
+  .chat-del:hover { color: var(--danger); background: rgba(255,93,115,.1); }
+
+  @media (max-width: 768px) {
+    #sidebar {
+      position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(82vw, 300px);
+      box-shadow: 8px 0 30px rgba(0,0,0,.5);
+    }
+    #chat-body.sidebar-open #sidebar-backdrop {
+      display: block; position: absolute; inset: 0; z-index: 15; background: rgba(5,7,13,.6);
+    }
+  }
+  @media (max-width: 520px) { header .brand { display: none; } }
 
   .typing { display: inline-flex; gap: 5px; align-items: center; padding: 14px 16px; }
   .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); animation: blink 1.2s infinite ease-in-out; }
@@ -241,7 +289,14 @@
 <!-- Main chat view (signed in) -->
 <div id="chat-view" class="view" hidden>
   <header>
-    <h1 class="brand">Blox Fruits AI</h1>
+    <div class="head-left">
+      <button id="btn-sidebar" type="button" class="btn menu" aria-label="Toggle chat history" title="Chat history" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
+      <h1 class="brand">Blox Fruits AI</h1>
+    </div>
     <div class="user">
       <span id="profile-chip" class="chip" hidden></span>
       <span id="user-email"></span>
@@ -255,9 +310,18 @@
     </div>
   </header>
 
+  <div id="chat-body">
+  <aside id="sidebar" aria-label="Chat history">
+    <button id="btn-new-chat" type="button" class="btn primary">+ New Chat</button>
+    <ul id="chat-list"></ul>
+  </aside>
+  <div id="sidebar-backdrop"></div>
+  <div id="chat-main">
+
   <div id="chat-window" aria-live="polite">
     <div class="empty" id="empty-state">
       <h2 class="welcome-title"></h2>
+      <div class="starters"></div>
       <p class="welcome-hint">Ask about fruits, builds, raids, or grinding routes.</p>
     </div>
   </div>
@@ -281,6 +345,9 @@
     </div>
   </form>
   <footer class="disclaimer">Unofficial fan-made AI assistant. Not affiliated with or endorsed by Roblox Corporation or Gamer Robot Inc. AI responses (including trading values, builds, and guides) may occasionally be inaccurate or outdated.</footer>
+
+  </div><!-- /#chat-main -->
+  </div><!-- /#chat-body -->
 </div>
 
 <!-- Player Profile modal -->
@@ -507,15 +574,49 @@
 
   function resetChat() {
     history = [];
+    activeChatId = null; // a fresh chat is not saved until its first reply arrives
+    renderSidebar();     // clears the active highlight
     bubbleUrls.forEach((u) => URL.revokeObjectURL(u));
     bubbleUrls = [];
     clearAttachment();
     chatWindow.innerHTML =
-      '<div class="empty" id="empty-state"><h2 class="welcome-title"></h2>' +
+      '<div class="empty" id="empty-state"><h2 class="welcome-title"></h2><div class="starters"></div>' +
       '<p class="welcome-hint">Ask about fruits, builds, raids, or grinding routes.</p></div>';
     pickGreeting();
     renderWelcome();
+    renderStarters();
   }
+
+  // ---------- Starter suggestion chips ----------
+  const STARTERS = [
+    { label: "Check a trade", prompt: "Help me evaluate this Blox Fruits trade (W/F/L) and explain why." },
+    { label: "Build a combo", prompt: "Give me a practical Blox Fruits PvP combo for my current sea, level, and loadout." },
+    { label: "Best grind spot", prompt: "Where should I grind next based on my level and sea, and what's the fastest route?" },
+    { label: "Raid & boss tips", prompt: "Give me tips, loadout adjustments, and strategy for clearing raids and bosses." },
+  ];
+
+  function renderStarters() {
+    const box = document.querySelector("#empty-state .starters");
+    if (!box) return;
+    box.innerHTML = "";
+    STARTERS.forEach((s) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "starter";
+      b.textContent = s.label;
+      b.dataset.prompt = s.prompt;
+      box.appendChild(b);
+    });
+  }
+
+  // Clicking a chip sends its prompt through the normal submit flow (profile, history, attachment).
+  chatWindow.addEventListener("click", (e) => {
+    const chip = e.target.closest && e.target.closest(".starter");
+    if (!chip || sending) return;
+    chatInput.value = chip.dataset.prompt || "";
+    if (chatForm.requestSubmit) chatForm.requestSubmit();
+    else chatForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  });
 
   // ---------- Player profile ----------
   const PROFILE_KEY = "bloxFruitsPlayerProfile";
@@ -595,6 +696,7 @@
   renderChip();
   pickGreeting();
   renderWelcome();
+  renderStarters();
 
   // ---------- Attachments ----------
   const MAX_FILE_BYTES = 3 * 1024 * 1024; // 3 MB
@@ -721,6 +823,167 @@
     return div;
   }
 
+  // ---------- Chat history (localStorage) ----------
+  const CHATS_KEY = "bloxFruitsChats";
+  const MAX_CHATS = 50;
+  const TITLE_MAX = 32;
+  let chats = [];            // [{ id, title, updatedAt, messages: [{ role, text, media? }] }]
+  let activeChatId = null;
+
+  const chatBody = $("chat-body"), chatList = $("chat-list"), sidebarBtn = $("btn-sidebar");
+
+  function loadChats() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
+        .map((c) => ({
+          id: c.id,
+          title: typeof c.title === "string" && c.title ? c.title : "New chat",
+          updatedAt: Number(c.updatedAt) || 0,
+          messages: c.messages
+            .filter((m) => m && (m.role === "user" || m.role === "model") && typeof m.text === "string")
+            .map((m) => ({ role: m.role, text: m.text, media: m.media === "image" || m.media === "video" ? m.media : null })),
+        }));
+    } catch (err) {
+      console.error("Could not read saved chats:", err);
+      return [];
+    }
+  }
+
+  // Only text and lightweight media labels are stored, never base64 data.
+  function persistChats() {
+    chats.sort((a, b) => b.updatedAt - a.updatedAt);
+    if (chats.length > MAX_CHATS) chats.length = MAX_CHATS;
+    for (;;) {
+      try {
+        localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+        return;
+      } catch (err) {
+        // Most likely a storage quota error: drop the oldest chat and retry.
+        if (chats.length <= 1) { console.error("Could not save chats:", err); return; }
+        console.error("Chat storage is full, removing the oldest chat:", err);
+        chats.pop();
+      }
+    }
+  }
+
+  function makeTitle(text, mediaKind) {
+    const clean = (text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return mediaKind === "video" ? "Video chat" : "Image chat";
+    if (clean.length <= TITLE_MAX) return clean;
+    const cut = clean.slice(0, TITLE_MAX);
+    const lastSpace = cut.lastIndexOf(" ");
+    return (lastSpace > TITLE_MAX * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s.,;:!?-]+$/, "") + "\u2026";
+  }
+
+  function newChatId() {
+    return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "c" + Date.now() + Math.random().toString(36).slice(2, 8);
+  }
+
+  // Called after a successful reply. Creates the chat on its first turn.
+  function recordTurn(userText, mediaKind, reply) {
+    let chat = chats.find((c) => c.id === activeChatId);
+    if (!chat) {
+      chat = { id: newChatId(), title: makeTitle(userText, mediaKind), updatedAt: Date.now(), messages: [] };
+      chats.push(chat);
+      activeChatId = chat.id;
+    }
+    chat.messages.push({ role: "user", text: userText, media: mediaKind || null }, { role: "model", text: reply });
+    chat.updatedAt = Date.now();
+    persistChats();
+    renderSidebar();
+  }
+
+  function renderSidebar() {
+    chatList.innerHTML = "";
+    if (!chats.length) {
+      const li = document.createElement("li");
+      li.className = "chat-empty";
+      li.textContent = "No saved chats yet.";
+      chatList.appendChild(li);
+      return;
+    }
+    [...chats].sort((a, b) => b.updatedAt - a.updatedAt).forEach((chat) => {
+      const li = document.createElement("li");
+      li.className = "chat-row" + (chat.id === activeChatId ? " active" : "");
+
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "chat-open";
+      open.textContent = chat.title;
+      open.title = chat.title;
+      open.addEventListener("click", () => openChat(chat.id));
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "chat-del";
+      del.textContent = "\u00d7";
+      del.setAttribute("aria-label", "Delete chat: " + chat.title);
+      del.title = "Delete chat";
+      del.addEventListener("click", (e) => { e.stopPropagation(); deleteChat(chat.id); });
+
+      li.append(open, del);
+      chatList.appendChild(li);
+    });
+  }
+
+  function startNewChat() {
+    if (sending) return;
+    resetChat();          // clears messages, picks a new greeting, sets activeChatId = null
+    renderSidebar();
+    closeSidebarOnMobile();
+    chatInput.focus();
+  }
+
+  function openChat(id) {
+    if (sending) return;
+    const chat = chats.find((c) => c.id === id);
+    if (!chat) return;
+    resetChat();
+    const empty = $("empty-state");
+    if (empty) empty.remove();
+    chat.messages.forEach((m) => {
+      const label = m.media ? `[${m.media === "video" ? "Video" : "Image"} attached]` : "";
+      const text = [m.text, label].filter(Boolean).join("\n");
+      addBubble(text, m.role === "user" ? "user" : "ai");
+    });
+    history = chat.messages.map((m) => ({
+      role: m.role,
+      text: m.text || (m.media ? `[Attached ${m.media}]` : ""),
+    }));
+    activeChatId = chat.id;
+    renderSidebar();
+    closeSidebarOnMobile();
+    chatWindow.scrollTop = chatWindow.scrollHeight;
+  }
+
+  function deleteChat(id) {
+    if (sending) return;
+    chats = chats.filter((c) => c.id !== id);
+    persistChats();
+    if (id === activeChatId) resetChat();
+    renderSidebar();
+  }
+
+  // ---- Sidebar toggle ----
+  const narrowQuery = window.matchMedia("(max-width: 768px)");
+  function setSidebarOpen(open) {
+    chatBody.classList.toggle("sidebar-open", open);
+    sidebarBtn.setAttribute("aria-expanded", String(open));
+  }
+  function closeSidebarOnMobile() { if (narrowQuery.matches) setSidebarOpen(false); }
+
+  sidebarBtn.addEventListener("click", () => setSidebarOpen(!chatBody.classList.contains("sidebar-open")));
+  $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
+  $("btn-new-chat").addEventListener("click", startNewChat);
+  narrowQuery.addEventListener("change", (e) => setSidebarOpen(!e.matches));
+
+  chats = loadChats();
+  setSidebarOpen(!narrowQuery.matches);
+  renderSidebar();
+
   chatForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const message = chatInput.value.trim();
@@ -774,6 +1037,7 @@
         { role: "user", text: message || `[Attached ${att ? att.kind : "media"}]` },
         { role: "model", text: data.reply }
       );
+      recordTurn(message, att ? att.kind : null, data.reply);
     } catch (err) {
       console.error("Chat error:", err);
       typing.remove();
