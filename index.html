@@ -228,6 +228,26 @@
   .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
   .modal-actions .spacer { flex: 1; }
 
+  /* Danger zone + typed-confirmation delete modal */
+  .btn.danger { color: var(--danger); background: rgba(255,93,115,.08); border-color: rgba(255,93,115,.5); }
+  .btn.danger:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .danger-zone {
+    margin-top: 20px; padding: 14px; border-radius: 10px;
+    border: 1px solid rgba(255,93,115,.4); background: rgba(255,93,115,.05);
+  }
+  .danger-zone h3 { margin: 0 0 4px; font-size: .95rem; color: var(--danger); }
+  .danger-zone p { margin: 0 0 12px; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+  #delete-modal .modal { border-color: rgba(255,93,115,.45); }
+  #delete-modal h2 { color: var(--danger); }
+  #delete-modal label { line-height: 1.5; }
+  .ident {
+    display: inline-block; padding: 1px 6px; border-radius: 6px; color: var(--text);
+    background: var(--panel-2); border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    overflow-wrap: anywhere; user-select: all;
+  }
+  .delete-error { margin: -4px 0 12px; font-size: .85rem; color: var(--danger); }
+
   /* Attachment preview strip */
   #preview-strip {
     display: flex; align-items: center; gap: 10px;
@@ -413,6 +433,28 @@
       <button id="pf-cancel" type="button" class="btn">Cancel</button>
       <button id="pf-save" type="submit" class="btn primary">Save</button>
     </div>
+
+    <div class="danger-zone">
+      <h3>Danger Zone</h3>
+      <p>Delete your saved chats and player profile from this browser and sign out.</p>
+      <button id="btn-delete-data" type="button" class="btn danger">Delete account data&hellip;</button>
+    </div>
+  </form>
+</div>
+
+<!-- Delete account data modal (typed confirmation) -->
+<div id="delete-modal" class="modal-backdrop" hidden>
+  <form id="delete-form" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" autocomplete="off">
+    <h2 id="delete-title">Delete account data</h2>
+    <p class="sub">This permanently deletes your saved chats and player profile from this browser and signs you out. Your sign-in account itself is not removed. This can't be undone.</p>
+    <label for="delete-confirm-input">To confirm, type <span id="delete-identifier" class="ident"></span> below:</label>
+    <input id="delete-confirm-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+    <div id="delete-error" class="delete-error" role="alert" hidden></div>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button id="delete-cancel" type="button" class="btn">Cancel</button>
+      <button id="delete-confirm" type="submit" class="btn danger" disabled>Delete</button>
+    </div>
   </form>
 </div>
 
@@ -519,6 +561,7 @@
   // ---------- View switching ----------
   function showView(session) {
     const user = session?.user || null;
+    applyStorageScope(user ? user.id : null); // per-user chats and profile (guest when signed out)
     authView.hidden = !!user;
     chatView.hidden = !user;
     if (user) {
@@ -619,6 +662,10 @@
   });
 
   // ---------- Player profile ----------
+  // Storage is scoped per Supabase user ("guest" only while signed out).
+  let storageScope = "guest";
+  function scopedKey(base) { return base + "_" + storageScope; }
+
   const PROFILE_KEY = "bloxFruitsPlayerProfile";
   const PROFILE_FIELDS = {
     displayName: $("pf-display"), robloxUsername: $("pf-roblox"),
@@ -645,14 +692,14 @@
   }
 
   function loadProfile() {
-    try { return cleanProfile(JSON.parse(localStorage.getItem(PROFILE_KEY) || "null")); }
+    try { return cleanProfile(JSON.parse(localStorage.getItem(scopedKey(PROFILE_KEY)) || "null")); }
     catch (err) { console.error("Could not read saved profile:", err); return {}; }
   }
 
   function saveProfile(profile) {
     try {
-      if (Object.keys(profile).length) localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
-      else localStorage.removeItem(PROFILE_KEY);
+      if (Object.keys(profile).length) localStorage.setItem(scopedKey(PROFILE_KEY), JSON.stringify(profile));
+      else localStorage.removeItem(scopedKey(PROFILE_KEY));
     } catch (err) { console.error("Could not save profile:", err); }
   }
 
@@ -834,7 +881,7 @@
 
   function loadChats() {
     try {
-      const raw = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
+      const raw = JSON.parse(localStorage.getItem(scopedKey(CHATS_KEY)) || "[]");
       if (!Array.isArray(raw)) return [];
       return raw
         .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
@@ -858,7 +905,7 @@
     if (chats.length > MAX_CHATS) chats.length = MAX_CHATS;
     for (;;) {
       try {
-        localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+        localStorage.setItem(scopedKey(CHATS_KEY), JSON.stringify(chats));
         return;
       } catch (err) {
         // Most likely a storage quota error: drop the oldest chat and retry.
@@ -979,6 +1026,84 @@
   $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
   $("btn-new-chat").addEventListener("click", startNewChat);
   narrowQuery.addEventListener("change", (e) => setSidebarOpen(!e.matches));
+
+  // Switches to the given user's storage ("guest" when signed out). No-op if the scope is unchanged,
+  // so repeated auth events (token refresh, etc.) don't wipe the open chat.
+  function applyStorageScope(userId) {
+    const next = userId ? String(userId) : "guest";
+    if (next === storageScope) return;
+    storageScope = next;
+    chats = loadChats();
+    playerProfile = loadProfile();
+    resetChat();   // clears the active chat/history, shows a new greeting, re-renders the sidebar
+    renderChip();
+  }
+
+  // ---------- Delete account data (typed confirmation) ----------
+  const deleteModal = $("delete-modal"), deleteInput = $("delete-confirm-input");
+  const deleteConfirmBtn = $("delete-confirm"), deleteError = $("delete-error");
+  let deleteIdentifier = "";
+
+  function showDeleteError(text) { deleteError.textContent = text; deleteError.hidden = !text; }
+  function getDeleteIdentifier() {
+    return playerProfile.displayName || playerProfile.robloxUsername || $("user-email").textContent.trim() || "";
+  }
+  function openDeleteModal() {
+    deleteIdentifier = getDeleteIdentifier();
+    $("delete-identifier").textContent = deleteIdentifier;
+    deleteInput.value = "";
+    showDeleteError("");
+    deleteConfirmBtn.disabled = true;
+    profileModal.hidden = true;
+    deleteModal.hidden = false;
+    deleteInput.focus();
+  }
+  function closeDeleteModal() { deleteModal.hidden = true; $("btn-settings").focus(); }
+
+  $("btn-delete-data").addEventListener("click", openDeleteModal);
+  $("delete-cancel").addEventListener("click", closeDeleteModal);
+  deleteModal.addEventListener("click", (e) => { if (e.target === deleteModal) closeDeleteModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !deleteModal.hidden) closeDeleteModal(); });
+  deleteInput.addEventListener("input", () => {
+    deleteConfirmBtn.disabled = !deleteIdentifier || deleteInput.value.trim() !== deleteIdentifier;
+  });
+
+  $("delete-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!deleteIdentifier || deleteInput.value.trim() !== deleteIdentifier) return;
+    if (sending) { showDeleteError("Please wait for the current reply to finish, then try again."); return; }
+    deleteConfirmBtn.disabled = true;
+    showDeleteError("");
+
+    // 1. Clear this user's stored data and the guest fallbacks.
+    try {
+      for (const scope of new Set([storageScope, "guest"])) {
+        localStorage.removeItem(CHATS_KEY + "_" + scope);
+        localStorage.removeItem(PROFILE_KEY + "_" + scope);
+      }
+    } catch (err) {
+      console.error("Could not clear local data:", err);
+      showDeleteError("Could not clear local data: " + (err?.message || "storage error"));
+      deleteConfirmBtn.disabled = false;
+      return;
+    }
+    chats = [];
+    playerProfile = {};
+    resetChat();   // clears the open chat and refreshes the sidebar
+    renderChip();
+
+    // 2. Sign out, then 3. show a brief notice on the sign-in screen.
+    try {
+      const { error } = await sb.auth.signOut();
+      if (error) throw error;
+    } catch (err) {
+      console.error("Sign out error:", err);
+      showDeleteError("Your local data was deleted, but sign-out failed: " + (err?.message || "unknown error"));
+      return;
+    }
+    deleteModal.hidden = true;
+    setAuthMessage("Your saved chats and player profile were deleted from this device, and you were signed out.", "ok");
+  });
 
   chats = loadChats();
   setSidebarOpen(!narrowQuery.matches);
